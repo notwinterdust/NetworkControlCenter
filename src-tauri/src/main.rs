@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    network_control_center_lib::run()
+    ncc_app_lib::run()
 }
