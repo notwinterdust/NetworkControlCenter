@@ -89,8 +89,12 @@ pub enum ItemOutcome {
         created_rule_id: Option<RuleId>,
     },
     /// Already in the requested state.
-    Skipped { reason: String },
-    Failed { error: ApiError },
+    Skipped {
+        reason: String,
+    },
+    Failed {
+        error: ApiError,
+    },
 }
 
 /// Helper installation status reported to the UI.

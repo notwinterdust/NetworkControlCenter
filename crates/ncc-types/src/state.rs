@@ -78,7 +78,10 @@ pub enum ConnectionState {
     Connecting,
     Connected,
     Disconnected,
-    VersionMismatch { daemon_protocol: u32, app_protocol: u32 },
+    VersionMismatch {
+        daemon_protocol: u32,
+        app_protocol: u32,
+    },
     HelperMissing,
     AuthDenied,
 }

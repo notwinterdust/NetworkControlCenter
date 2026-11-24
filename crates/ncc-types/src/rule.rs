@@ -39,9 +39,13 @@ pub enum RuleAction {
 #[ts(export, export_to = "../../../src/bindings/")]
 pub enum RuleScope {
     Global,
-    Executable { pattern: ExecutablePattern },
+    Executable {
+        pattern: ExecutablePattern,
+    },
     /// Runtime only, never persisted.
-    Process { key: ProcessKey },
+    Process {
+        key: ProcessKey,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, TS)]

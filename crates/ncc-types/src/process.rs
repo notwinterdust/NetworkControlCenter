@@ -54,7 +54,9 @@ pub enum BlockState {
     /// Desired = blocked, enforcer not confirmed yet.
     Pending,
     Blocked,
-    Failed { message: String },
+    Failed {
+        message: String,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, TS)]

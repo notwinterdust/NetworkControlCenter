@@ -34,5 +34,7 @@ pub enum InterfaceKind {
 pub enum InterfaceSelection {
     /// Every non-loopback interface.
     All,
-    One { id: InterfaceId },
+    One {
+        id: InterfaceId,
+    },
 }
