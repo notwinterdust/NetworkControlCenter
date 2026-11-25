@@ -32,5 +32,9 @@ anyhow = "1"
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
 
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { workspace = true }
+windows-service = { workspace = true }
+
 [dev-dependencies]
 ncc-core = { workspace = true, features = ["testing"] }

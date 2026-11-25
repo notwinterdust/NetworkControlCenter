@@ -39,6 +39,22 @@ pcap = "2"
 procfs = "0.17"
 etherparse = "0.16"
 
+# Windows-only dependencies (see docs/01-architecture.puml and docs/03-engine-classes.puml).
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_NetworkManagement_WindowsFilteringPlatform",
+    "Win32_Networking_WinSock",
+    "Win32_System_Rpc",
+    "Win32_System_Services",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+ferrisetw = "1"
+windows-service = "0.8"
+
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
 codegen-units = 1

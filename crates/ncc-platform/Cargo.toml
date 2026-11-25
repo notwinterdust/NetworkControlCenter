@@ -21,3 +21,7 @@ libc = { workspace = true }
 pcap = { workspace = true }
 procfs = { workspace = true }
 etherparse = { workspace = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { workspace = true }
+ferrisetw = { workspace = true }
