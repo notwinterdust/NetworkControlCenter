@@ -21,7 +21,7 @@ pub fn write_unit() -> Result<()> {
          Restart=on-failure\n\
          RestartSec=2\n\
          RuntimeDirectory=ncc\n\
-         RuntimeDirectoryMode=0700\n\
+         RuntimeDirectoryMode=0755\n\
          StateDirectory=ncc\n\
          StateDirectoryMode=0700\n\
          \n\

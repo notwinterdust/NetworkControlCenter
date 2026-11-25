@@ -77,7 +77,8 @@ impl DaemonConfig {
         Self::load(&config_path())
     }
 
-    /// Write the config root-owned and readable only by root.
+    /// Write the config root-owned but world-readable, so the unprivileged
+    /// client can pre-check `allowed_users` before connecting.
     pub fn save(&self, path: &Path) -> Result<()> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
@@ -89,7 +90,7 @@ impl DaemonConfig {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644))?;
         }
         Ok(())
     }

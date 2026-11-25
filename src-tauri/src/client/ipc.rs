@@ -496,15 +496,24 @@ async fn connect(socket_path: &Path) -> std::io::Result<Conn> {
     Conn::connect(name).await
 }
 
-/// The daemon refuses peers that are not listed in `daemon.toml`. Checking the
-/// world-readable config first turns an immediate EOF into `AuthDenied`.
+/// The daemon refuses peers that are neither listed in `daemon.toml` nor
+/// members of an administrative group. Mirroring that decision locally turns an
+/// immediate EOF into `AuthDenied`.
 #[cfg(unix)]
 fn local_user_allowed() -> bool {
     // SAFETY: `getuid` takes no arguments and has no failure mode.
     let uid = unsafe { libc::getuid() };
-    if uid == 0 {
+    if uid == 0 || listed_in_config(uid) {
         return true;
     }
+    // SAFETY: `getgid` takes no arguments and has no failure mode.
+    let gid = unsafe { libc::getgid() };
+    is_admin(uid, gid)
+}
+
+/// Whether `uid` is listed in the world-readable `daemon.toml`.
+#[cfg(unix)]
+fn listed_in_config(uid: u32) -> bool {
     let Ok(text) = std::fs::read_to_string(Path::new(CONFIG_PATH)) else {
         return false;
     };
@@ -520,6 +529,60 @@ fn local_user_allowed() -> bool {
     file.allowed_users
         .iter()
         .any(|value| value.trim() == uid.to_string())
+}
+
+/// Group names the daemon treats as administrative: `wheel` on Arch/CachyOS and
+/// `sudo` on Debian/Ubuntu.
+#[cfg(unix)]
+const ADMIN_GROUPS: &[&str] = &["wheel", "sudo"];
+
+/// Whether the local user `uid` (with primary group `gid`) belongs to an
+/// administrative group, read from the local account database so that the check
+/// matches the daemon's.
+#[cfg(unix)]
+fn is_admin(uid: u32, gid: u32) -> bool {
+    let groups = std::fs::read_to_string("/etc/group").unwrap_or_default();
+    let admin: Vec<(u32, Vec<String>)> = groups
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split(':');
+            let name = fields.next()?.trim();
+            fields.next()?;
+            let group_gid: u32 = fields.next()?.trim().parse().ok()?;
+            if !ADMIN_GROUPS.contains(&name) {
+                return None;
+            }
+            let members = fields
+                .next()
+                .unwrap_or_default()
+                .split(',')
+                .map(str::trim)
+                .filter(|member| !member.is_empty())
+                .map(str::to_string)
+                .collect();
+            Some((group_gid, members))
+        })
+        .collect();
+    if admin.iter().any(|(group_gid, _)| *group_gid == gid) {
+        return true;
+    }
+    match current_user_name(uid) {
+        Some(name) => admin.iter().any(|(_, members)| members.contains(&name)),
+        None => false,
+    }
+}
+
+/// Resolve `uid` to its login name from `/etc/passwd`.
+#[cfg(unix)]
+fn current_user_name(uid: u32) -> Option<String> {
+    let passwd = std::fs::read_to_string("/etc/passwd").ok()?;
+    passwd.lines().find_map(|line| {
+        let mut fields = line.split(':');
+        let name = fields.next()?.trim();
+        fields.next()?;
+        let entry_uid: u32 = fields.next()?.trim().parse().ok()?;
+        (entry_uid == uid).then_some(name.to_string())
+    })
 }
 
 /// The named-pipe DACL is enforced by the OS, so there is nothing to pre-check:

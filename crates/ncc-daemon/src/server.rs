@@ -113,7 +113,7 @@ fn bind(cfg: &DaemonConfig) -> anyhow::Result<Listener> {
     }
     let listener =
         UnixListener::bind(path).with_context(|| format!("could not bind {}", path.display()))?;
-    set_socket_access(path, &cfg.allowed_users)?;
+    set_socket_access(path)?;
     Ok(Listener::Unix(listener))
 }
 
@@ -195,35 +195,22 @@ fn cleanup_socket(cfg: &DaemonConfig) {
 #[cfg(windows)]
 fn cleanup_socket(_cfg: &DaemonConfig) {}
 
+/// The runtime directory must be traversable by the unprivileged clients that
+/// connect through the socket.
 #[cfg(unix)]
 fn set_dir_mode(path: &std::path::Path) -> anyhow::Result<()> {
     use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))?;
     Ok(())
 }
 
-/// Root-only for zero or one allowed uid (the socket is chowned to that uid).
-/// With several allowed users the socket is world-writable but every peer is
-/// still authorized through `SO_PEERCRED`.
+/// The socket is world-connectable so any local peer can reach it; the actual
+/// authorization happens through `SO_PEERCRED` in [`crate::auth::check`]. A
+/// socket permission check would be redundant and would also shut out peers
+/// that are authorized only through their administrative-group membership.
 #[cfg(unix)]
-fn set_socket_access(path: &std::path::Path, allowed: &[String]) -> anyhow::Result<()> {
-    use anyhow::Context;
+fn set_socket_access(path: &std::path::Path) -> anyhow::Result<()> {
     use std::os::unix::fs::PermissionsExt;
-
-    let uids: Vec<u32> = allowed
-        .iter()
-        .filter_map(|it| it.trim().parse().ok())
-        .collect();
-    let mode = if uids.len() > 1 { 0o666 } else { 0o600 };
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))?;
-    if let Some(uid) = uids.first() {
-        let c_path = std::ffi::CString::new(path.as_os_str().as_encoded_bytes())?;
-        // SAFETY: `c_path` is a valid NUL-terminated string and `chown` does not
-        // retain the pointer after returning.
-        let rc = unsafe { libc::chown(c_path.as_ptr(), *uid, u32::MAX) };
-        if rc != 0 {
-            return Err(std::io::Error::last_os_error()).context("chown socket");
-        }
-    }
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o666))?;
     Ok(())
 }
