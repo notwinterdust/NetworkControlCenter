@@ -10,6 +10,9 @@ pub mod common;
 #[cfg(target_os = "linux")]
 pub mod linux;
 
+#[cfg(target_os = "windows")]
+pub mod windows;
+
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 compile_error!("ncc-platform only supports Linux, Windows and macOS");
 
@@ -46,6 +49,12 @@ pub fn build_helper() -> Box<dyn ncc_core::HelperInstaller> {
     Box::new(linux::LinuxHelperInstaller::new())
 }
 
+/// Build only the helper installer, without constructing the other ports.
+#[cfg(target_os = "windows")]
+pub fn build_helper() -> Box<dyn ncc_core::HelperInstaller> {
+    Box::new(windows::WindowsHelperInstaller::new())
+}
+
 /// Build the platform bundle for the OS this binary was compiled for.
 #[cfg(target_os = "linux")]
 pub fn build_platform() -> Platform {
@@ -69,6 +78,23 @@ pub fn build_platform() -> Platform {
         processes: Box::new(SysinfoProcessSource::new()),
         interfaces: Box::new(SysinfoInterfaceProvider::new()),
         helper: Box::new(LinuxHelperInstaller::new()),
+        clock: Arc::new(SystemClock::new()),
+    }
+}
+
+/// Build the platform bundle for the OS this binary was compiled for.
+#[cfg(target_os = "windows")]
+pub fn build_platform() -> Platform {
+    use windows::{EtwSpawnWatcher, EtwTrafficSource, WindowsEnforcer, WindowsHelperInstaller};
+
+    let traffic_interfaces = Arc::new(SysinfoInterfaceProvider::new());
+    Platform {
+        enforcer: Box::new(WindowsEnforcer::new()),
+        traffic: Box::new(EtwTrafficSource::new(traffic_interfaces)),
+        spawn: Box::new(EtwSpawnWatcher::new()),
+        processes: Box::new(SysinfoProcessSource::new()),
+        interfaces: Box::new(SysinfoInterfaceProvider::new()),
+        helper: Box::new(WindowsHelperInstaller::new()),
         clock: Arc::new(SystemClock::new()),
     }
 }
