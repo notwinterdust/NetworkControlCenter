@@ -13,3 +13,11 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 async-trait = { workspace = true }
 tokio = { workspace = true }
+sysinfo = { workspace = true }
+if-addrs = { workspace = true }
+libc = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+pcap = { workspace = true }
+procfs = { workspace = true }
+etherparse = { workspace = true }

@@ -30,6 +30,14 @@ uuid = { version = "1", features = ["v7", "serde"] }
 indexmap = { version = "2", features = ["serde"] }
 ts-rs = { version = "10", features = ["uuid-impl", "serde-json-impl"] }
 
+# ncc-platform dependencies (see docs/01-architecture.puml).
+sysinfo = "0.32"
+if-addrs = "0.13"
+libc = "0.2"
+pcap = "2"
+procfs = "0.17"
+etherparse = "0.16"
+
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
 codegen-units = 1
