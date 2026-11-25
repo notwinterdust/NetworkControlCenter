@@ -1,6 +1,7 @@
 //! Schema-versioned JSON files with atomic writes and quarantine on corruption.
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use ncc_types::{Rule, Settings};
@@ -74,7 +75,7 @@ impl<T: SchemaVersioned + Default> JsonFile<T> {
         LoadOutcome::Loaded(value)
     }
 
-    /// Atomic write: `<path>.tmp` then rename.
+    /// Atomic write: `<path>.tmp` (fsynced) then rename, then fsync the directory.
     pub fn save(&self, value: &T) -> Result<(), EngineError> {
         if self.saving_disabled {
             return Err(EngineError::SafeMode);
@@ -84,8 +85,28 @@ impl<T: SchemaVersioned + Default> JsonFile<T> {
         }
         let tmp = self.path.with_extension("json.tmp");
         let text = serde_json::to_vec_pretty(value).map_err(|e| EngineError::io(e.to_string()))?;
-        fs::write(&tmp, text).map_err(|e| EngineError::io(e.to_string()))?;
+        let mut file = fs::File::create(&tmp).map_err(|e| EngineError::io(e.to_string()))?;
+        file.write_all(&text)
+            .map_err(|e| EngineError::io(e.to_string()))?;
+        // The rename below is atomic, but the data must already be on disk.
+        file.sync_all()
+            .map_err(|e| EngineError::io(e.to_string()))?;
+        drop(file);
         fs::rename(&tmp, &self.path).map_err(|e| EngineError::io(e.to_string()))?;
+        // Persist the directory entry too, so the rename survives a crash (unix only).
+        #[cfg(unix)]
+        {
+            let parent = self.path.parent().unwrap_or_else(|| Path::new("."));
+            let dir = if parent.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                parent
+            };
+            let handle = fs::File::open(dir).map_err(|e| EngineError::io(e.to_string()))?;
+            handle
+                .sync_all()
+                .map_err(|e| EngineError::io(e.to_string()))?;
+        }
         Ok(())
     }
 
@@ -146,5 +167,91 @@ impl SchemaVersioned for RulesFile {
     }
     fn set_schema_version(&mut self, version: u32) {
         self.schema_version = version;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static COUNTER: AtomicU64 = AtomicU64::new(0);
+            let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir()
+                .join(format!("ncc-persistence-test-{}-{seq}", std::process::id()));
+            fs::create_dir_all(&path).expect("create temp dir");
+            Self(path)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn save_then_load_roundtrip_leaves_no_tmp_file() {
+        let dir = TempDir::new();
+        let path = dir.0.join("settings.json");
+        let file = JsonFile::<SettingsFile>::new(&path);
+        let value = SettingsFile::default();
+
+        file.save(&value).expect("save");
+
+        assert!(path.exists());
+        assert!(!path.with_extension("json.tmp").exists());
+        let mut reader = JsonFile::<SettingsFile>::new(&path);
+        match reader.load() {
+            LoadOutcome::Loaded(loaded) => assert_eq!(loaded, value),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn missing_file_reports_missing() {
+        let dir = TempDir::new();
+        let mut file = JsonFile::<SettingsFile>::new(dir.0.join("absent.json"));
+        assert!(matches!(file.load(), LoadOutcome::Missing));
+    }
+
+    #[test]
+    fn corrupt_file_is_quarantined() {
+        let dir = TempDir::new();
+        let path = dir.0.join("settings.json");
+        fs::write(&path, b"not json").expect("write");
+        let mut file = JsonFile::<SettingsFile>::new(&path);
+
+        assert!(matches!(file.load(), LoadOutcome::Corrupt));
+        assert!(!path.exists());
+        let quarantined = fs::read_dir(&dir.0)
+            .expect("read dir")
+            .filter_map(Result::ok)
+            .any(|entry| entry.file_name().to_string_lossy().contains(".corrupt-"));
+        assert!(quarantined);
+    }
+
+    #[test]
+    fn too_new_file_is_reported_and_never_rewritten() {
+        let dir = TempDir::new();
+        let path = dir.0.join("settings.json");
+        let text = format!(
+            "{{\"schema_version\":{},\"settings\":{{\"interface\":{{\"kind\":\"all\"}},\"tick_ms\":1000}}}}",
+            SCHEMA_VERSION + 1
+        );
+        fs::write(&path, &text).expect("write");
+        let mut file = JsonFile::<SettingsFile>::new(&path);
+
+        assert!(matches!(file.load(), LoadOutcome::TooNew));
+        file.disable_saving();
+        assert!(matches!(
+            file.save(&SettingsFile::default()),
+            Err(EngineError::SafeMode)
+        ));
+        assert_eq!(fs::read_to_string(&path).expect("read"), text);
     }
 }
