@@ -58,6 +58,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm gen:types
       - run: pnpm exec tsc --noEmit
+      - run: pnpm test:run
       - run: cargo test -p ncc-core --features testing
       - name: Test the helper
         if: matrix.os == 'ubuntu-22.04'
