@@ -1,7 +1,7 @@
 //! Privileged helper daemon (root / SYSTEM).
 //!
-//! Subcommands: `run` (systemd entry point), `install`, `uninstall`, `reset`
-//! and `version`. The Tauri app only ever runs the unprivileged side.
+//! Subcommands: `run` (systemd / SCM entry point), `install`, `uninstall`,
+//! `reset` and `version`. The Tauri app only ever runs the unprivileged side.
 
 mod auth;
 mod config;
@@ -9,7 +9,7 @@ mod server;
 mod service;
 mod session;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;
 
 use std::path::{Path, PathBuf};
@@ -24,7 +24,7 @@ use ncc_core::{
 use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
 
-use crate::config::{DaemonConfig, CONFIG_PATH, DATA_DIR};
+use crate::config::{config_path, data_dir, DaemonConfig};
 use crate::server::IpcServer;
 
 #[derive(Debug, Parser)]
@@ -36,15 +36,15 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Run the daemon (systemd executes this).
+    /// Run the daemon (systemd / the SCM executes this).
     Run {
-        /// Override `/etc/ncc/daemon.toml`.
+        /// Override the default config file.
         #[arg(long)]
         config: Option<PathBuf>,
     },
     /// Install or repair the system service.
     Install {
-        /// Unix uid allowed to connect. May be repeated.
+        /// Unix uid (or Windows SID) allowed to connect. May be repeated.
         #[arg(long = "allowed")]
         allowed: Vec<String>,
     },
@@ -71,15 +71,37 @@ async fn main() -> Result<()> {
     }
 }
 
-async fn run(config_path: Option<PathBuf>) -> Result<()> {
-    let cfg = match &config_path {
+async fn run(config: Option<PathBuf>) -> Result<()> {
+    #[cfg(unix)]
+    {
+        let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        tokio::spawn(async move {
+            wait_for_signal().await;
+            tracing::info!("shutting down");
+            let _ = shutdown_tx.send(true);
+        });
+        serve(config, shutdown_rx).await
+    }
+    #[cfg(windows)]
+    {
+        // The SCM only ever invokes this through `StartServiceCtrlDispatcher`, so
+        // the config file is resolved from its default location.
+        let _ = config;
+        service::windows_scm::run_dispatcher()
+    }
+}
+
+/// Build the engine and serve IPC until `shutdown` flips to `true`. Shared by
+/// the Unix signal path and the Windows service control handler.
+pub(crate) async fn serve(config: Option<PathBuf>, shutdown: watch::Receiver<bool>) -> Result<()> {
+    let cfg = match &config {
         Some(path) => DaemonConfig::load(path)?,
         None => DaemonConfig::load_default()?,
     };
     init_tracing(&cfg.log_level);
 
     let current_exe = std::env::current_exe()?;
-    let installed = PathBuf::from(service::linux_systemd::INSTALLED_PATH);
+    let installed = service::installed_path();
     let mut protected = vec![matcher::normalize_path(&current_exe.to_string_lossy())];
     if installed.exists() {
         protected.push(matcher::normalize_path(&installed.to_string_lossy()));
@@ -88,21 +110,14 @@ async fn run(config_path: Option<PathBuf>) -> Result<()> {
         mode: HostMode::Daemon,
         own_pid: std::process::id(),
         protected_images: protected,
-        data: DataPaths::new(DATA_DIR),
+        data: DataPaths::new(data_dir()),
     };
 
     let (handle, join) = ncc_core::spawn_engine(engine_cfg, ncc_platform::build_platform()).await?;
     tracing::info!(pid = std::process::id(), "engine started");
 
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    tokio::spawn(async move {
-        wait_for_signal().await;
-        tracing::info!("shutting down");
-        let _ = shutdown_tx.send(true);
-    });
-
     let server = IpcServer::new(handle.clone(), cfg);
-    let result = server.run(shutdown_rx).await;
+    let result = server.run(shutdown).await;
     // Fail-closed: rules stay enforced when the service stops.
     if let Err(err) = handle.shutdown(false).await {
         tracing::warn!(error = %err, "engine shutdown failed");
@@ -112,29 +127,37 @@ async fn run(config_path: Option<PathBuf>) -> Result<()> {
 }
 
 async fn install(allowed: Vec<String>) -> Result<()> {
-    require_root()?;
-    let mut cfg = DaemonConfig::load(Path::new(CONFIG_PATH))?;
+    require_privilege()?;
+    #[cfg(unix)]
+    {
+        install_unix(allowed).await
+    }
+    #[cfg(windows)]
+    {
+        install_windows(allowed).await
+    }
+}
+
+#[cfg(unix)]
+async fn install_unix(allowed: Vec<String>) -> Result<()> {
+    let mut cfg = DaemonConfig::load(&config_path())?;
     if !allowed.is_empty() {
         cfg.allowed_users = allowed;
     }
     init_tracing(&cfg.log_level);
 
     let current_exe = std::env::current_exe()?;
-    std::fs::create_dir_all(
-        Path::new(service::linux_systemd::INSTALLED_PATH)
-            .parent()
-            .context("installed path has no parent")?,
-    )?;
-    std::fs::create_dir_all(DATA_DIR)?;
-    #[cfg(unix)]
+    let installed = PathBuf::from(service::linux_systemd::INSTALLED_PATH);
+    std::fs::create_dir_all(installed.parent().context("installed path has no parent")?)?;
+    std::fs::create_dir_all(data_dir())?;
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(DATA_DIR, std::fs::Permissions::from_mode(0o700))?;
+        std::fs::set_permissions(data_dir(), std::fs::Permissions::from_mode(0o700))?;
     }
 
     service::linux_systemd::stop()?;
     service::linux_systemd::copy_self_to_install_path(&current_exe)?;
-    cfg.save(Path::new(CONFIG_PATH))?;
+    cfg.save(&config_path())?;
     service::linux_systemd::write_unit()?;
     service::linux_systemd::daemon_reload()?;
 
@@ -146,34 +169,62 @@ async fn install(allowed: Vec<String>) -> Result<()> {
     Ok(())
 }
 
-async fn uninstall() -> Result<()> {
-    require_root()?;
-    init_tracing("info");
-    service::linux_systemd::stop()?;
-    clear_enforcement().await;
-    service::linux_systemd::disable()?;
-    service::linux_systemd::remove_unit()?;
-    service::linux_systemd::daemon_reload()?;
-
-    if let Err(err) = std::fs::remove_file(service::linux_systemd::INSTALLED_PATH) {
-        if err.kind() != std::io::ErrorKind::NotFound {
-            tracing::warn!(error = %err, "could not remove the installed binary");
-        }
+#[cfg(windows)]
+async fn install_windows(allowed: Vec<String>) -> Result<()> {
+    let mut cfg = DaemonConfig::load(&config_path())?;
+    if !allowed.is_empty() {
+        cfg.allowed_users = allowed;
     }
-    let cfg = DaemonConfig::load_default()?;
-    if let Err(err) = std::fs::remove_file(&cfg.socket_path) {
-        if err.kind() != std::io::ErrorKind::NotFound {
-            tracing::warn!(error = %err, "could not remove the socket");
-        }
+    init_tracing(&cfg.log_level);
+
+    let current_exe = std::env::current_exe()?;
+    let installed = service::windows_scm::installed_path();
+    std::fs::create_dir_all(installed.parent().context("installed path has no parent")?)?;
+    std::fs::create_dir_all(data_dir())?;
+
+    service::windows_scm::stop_service()?;
+    service::windows_scm::copy_self_to_install_path(&current_exe)?;
+    cfg.save(&config_path())?;
+    service::windows_scm::install_service()?;
+    service::windows_scm::start_service()?;
+    wait_for_socket(&cfg.socket_path, Duration::from_secs(10)).await?;
+    tracing::info!(path = %cfg.socket_path.display(), "helper installed and running");
+    Ok(())
+}
+
+async fn uninstall() -> Result<()> {
+    require_privilege()?;
+    init_tracing("info");
+    #[cfg(unix)]
+    {
+        service::linux_systemd::stop()?;
+        clear_enforcement().await;
+        service::linux_systemd::disable()?;
+        service::linux_systemd::remove_unit()?;
+        service::linux_systemd::daemon_reload()?;
+
+        remove_file_if_exists(Path::new(service::linux_systemd::INSTALLED_PATH), "installed binary");
+        let cfg = DaemonConfig::load_default()?;
+        remove_file_if_exists(&cfg.socket_path, "socket");
+    }
+    #[cfg(windows)]
+    {
+        service::windows_scm::stop_service()?;
+        clear_enforcement().await;
+        service::windows_scm::uninstall_service()?;
+        remove_file_if_exists(&service::windows_scm::installed_path(), "installed binary");
     }
     tracing::info!("helper uninstalled");
     Ok(())
 }
 
 async fn reset() -> Result<()> {
-    require_root()?;
+    require_privilege()?;
     init_tracing("info");
+    #[cfg(unix)]
     service::linux_systemd::stop()?;
+    #[cfg(windows)]
+    service::windows_scm::stop_service()?;
     clear_enforcement().await;
     disable_all_rules()?;
     tracing::info!("enforcement cleared and every persisted rule disabled");
@@ -195,7 +246,7 @@ async fn clear_enforcement() {
 }
 
 fn disable_all_rules() -> Result<()> {
-    let paths = DataPaths::new(DATA_DIR);
+    let paths = DataPaths::new(data_dir());
     if !paths.rules_file.exists() {
         return Ok(());
     }
@@ -221,7 +272,15 @@ fn disable_all_rules() -> Result<()> {
     }
 }
 
-fn require_root() -> Result<()> {
+fn remove_file_if_exists(path: &Path, what: &str) {
+    if let Err(err) = std::fs::remove_file(path) {
+        if err.kind() != std::io::ErrorKind::NotFound {
+            tracing::warn!(error = %err, path = %path.display(), "could not remove the {what}");
+        }
+    }
+}
+
+fn require_privilege() -> Result<()> {
     #[cfg(unix)]
     {
         // SAFETY: `geteuid` takes no arguments and has no failure mode.
@@ -230,9 +289,16 @@ fn require_root() -> Result<()> {
             bail!("this command must run as root");
         }
     }
+    #[cfg(windows)]
+    {
+        if !service::windows_scm::is_elevated() {
+            bail!("this command must run from an elevated (administrator) prompt");
+        }
+    }
     Ok(())
 }
 
+#[cfg(unix)]
 async fn wait_for_socket(path: &Path, timeout: Duration) -> Result<()> {
     let deadline = tokio::time::Instant::now() + timeout;
     loop {
@@ -251,26 +317,45 @@ async fn wait_for_socket(path: &Path, timeout: Duration) -> Result<()> {
     }
 }
 
-async fn wait_for_signal() {
-    #[cfg(unix)]
-    {
-        let mut terminate =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            _ = async {
-                match terminate.as_mut() {
-                    Some(signal) => {
-                        signal.recv().await;
-                    }
-                    None => std::future::pending::<()>().await,
-                }
-            } => {}
+#[cfg(windows)]
+async fn wait_for_socket(path: &Path, timeout: Duration) -> Result<()> {
+    use tokio::net::windows::named_pipe::ClientOptions;
+
+    let name = path.to_string_lossy();
+    let pipe = if name.starts_with(r"\\.\pipe\") {
+        name.into_owned()
+    } else {
+        format!(r"\\.\pipe\{name}")
+    };
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        if ClientOptions::new().open(&pipe).is_ok() {
+            return Ok(());
         }
+        if tokio::time::Instant::now() >= deadline {
+            bail!(
+                "the helper did not create {pipe} within {} s; check `Get-Service {}`",
+                timeout.as_secs(),
+                service::windows_scm::SERVICE_NAME
+            );
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
     }
-    #[cfg(not(unix))]
-    {
-        let _ = tokio::signal::ctrl_c().await;
+}
+
+#[cfg(unix)]
+async fn wait_for_signal() {
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = async {
+            match terminate.as_mut() {
+                Some(signal) => {
+                    signal.recv().await;
+                }
+                None => std::future::pending::<()>().await,
+            }
+        } => {}
     }
 }
 

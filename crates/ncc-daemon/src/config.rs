@@ -5,19 +5,49 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-/// Default Unix socket path when running as the installed system service.
+/// Default local-socket name when running as the installed service.
+///
+/// On Unix this is the Unix domain socket path; on Windows it is the named pipe
+/// name (`GenericNamespaced` prepends `\\.\pipe\`).
+#[cfg(unix)]
 pub const DEFAULT_SOCKET_PATH: &str = "/run/ncc/daemon.sock";
+#[cfg(windows)]
+pub const DEFAULT_SOCKET_PATH: &str = "ncc-daemon";
+
 /// Default configuration file written by `ncc-daemon install`.
-pub const CONFIG_PATH: &str = "/etc/ncc/daemon.toml";
+#[cfg(unix)]
+pub fn config_path() -> PathBuf {
+    PathBuf::from("/etc/ncc/daemon.toml")
+}
+#[cfg(windows)]
+pub fn config_path() -> PathBuf {
+    program_data().join("ncc").join("daemon.toml")
+}
+
 /// Root-owned state directory for rules and settings.
-pub const DATA_DIR: &str = "/var/lib/ncc";
+#[cfg(unix)]
+pub fn data_dir() -> PathBuf {
+    PathBuf::from("/var/lib/ncc")
+}
+#[cfg(windows)]
+pub fn data_dir() -> PathBuf {
+    program_data().join("ncc")
+}
+
+/// `%ProgramData%`, falling back to the well-known default.
+#[cfg(windows)]
+fn program_data() -> PathBuf {
+    std::env::var_os("ProgramData")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"))
+}
 
 /// The daemon configuration. A missing file means "root only".
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DaemonConfig {
     pub socket_path: PathBuf,
-    /// Unix uids allowed to connect. Root is always allowed.
+    /// Unix uids (or Windows SIDs) allowed to connect. The system account is always allowed.
     pub allowed_users: Vec<String>,
     pub log_level: String,
 }
@@ -44,7 +74,7 @@ impl DaemonConfig {
     }
 
     pub fn load_default() -> Result<Self> {
-        Self::load(Path::new(CONFIG_PATH))
+        Self::load(&config_path())
     }
 
     /// Write the config root-owned and readable only by root.

@@ -15,7 +15,7 @@ use ncc_types::{
 };
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use tokio::net::UnixStream;
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio_util::codec::{FramedRead, FramedWrite, LengthDelimitedCodec};
@@ -35,7 +35,10 @@ impl Session {
         Self { id, peer }
     }
 
-    pub async fn run(self, stream: UnixStream, handle: EngineHandle) -> Result<()> {
+    pub async fn run<S>(self, stream: S, handle: EngineHandle) -> Result<()>
+    where
+        S: AsyncRead + AsyncWrite + Send + 'static,
+    {
         tracing::debug!(
             session = self.id,
             uid = self.peer.uid,
@@ -43,7 +46,7 @@ impl Session {
             pid = ?self.peer.pid,
             "session accepted"
         );
-        let (read_half, write_half) = stream.into_split();
+        let (read_half, write_half) = tokio::io::split(stream);
         let mut reader = FramedRead::new(read_half, codec());
         let mut writer = FramedWrite::new(write_half, codec());
 
@@ -173,10 +176,12 @@ fn frame_bytes(frame: Frame) -> Result<Bytes> {
     Ok(Bytes::from(serde_json::to_vec(&frame)?))
 }
 
-async fn writer_loop(
-    mut writer: FramedWrite<tokio::net::unix::OwnedWriteHalf, LengthDelimitedCodec>,
+async fn writer_loop<W>(
+    mut writer: FramedWrite<W, LengthDelimitedCodec>,
     mut rx: mpsc::Receiver<Frame>,
-) {
+) where
+    W: AsyncWrite + Unpin,
+{
     while let Some(frame) = rx.recv().await {
         let bytes = match serde_json::to_vec(&frame) {
             Ok(bytes) => Bytes::from(bytes),

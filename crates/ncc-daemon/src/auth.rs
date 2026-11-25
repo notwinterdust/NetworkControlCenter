@@ -1,11 +1,23 @@
-//! Peer authentication for Unix domain sockets: `SO_PEERCRED`.
+//! Peer authentication for the local IPC transport.
+//!
+//! On Unix a Unix domain socket reports `SO_PEERCRED`. On Windows the named
+//! pipe is created with a DACL that lets only the system account and the
+//! configured SIDs connect, so the OS enforces access; here we only record the
+//! peer process id for logging.
 
+#[cfg(unix)]
 use tokio::net::UnixStream;
+#[cfg(windows)]
+use interprocess::local_socket::tokio::Stream as LocalStream;
+#[cfg(windows)]
+use interprocess::local_socket::traits::StreamCommon;
 
-/// Identity of the process that opened the socket.
+/// Identity of the process that opened the connection.
 #[derive(Clone, Copy, Debug)]
 pub struct PeerIdentity {
+    /// Unix effective uid. Always 0 on Windows.
     pub uid: u32,
+    /// Unix effective gid. Always 0 on Windows.
     pub gid: u32,
     pub pid: Option<u32>,
 }
@@ -14,11 +26,14 @@ pub struct PeerIdentity {
 pub enum AuthError {
     #[error("could not read peer credentials: {0}")]
     Credentials(#[source] std::io::Error),
+    #[cfg(unix)]
     #[error("uid {0} is not allowed to connect")]
     Denied(u32),
 }
 
-/// Root is always allowed; every other peer must be listed in `allowed`.
+/// Unix: the system account is always allowed; every other peer must be listed
+/// in `allowed`. Windows: access is already enforced by the pipe DACL.
+#[cfg(unix)]
 pub fn check(stream: &UnixStream, allowed: &[String]) -> Result<PeerIdentity, AuthError> {
     let cred = stream.peer_cred().map_err(AuthError::Credentials)?;
     let uid = cred.uid();
@@ -37,11 +52,22 @@ pub fn check(stream: &UnixStream, allowed: &[String]) -> Result<PeerIdentity, Au
     })
 }
 
+#[cfg(windows)]
+pub fn check(stream: &LocalStream, _allowed: &[String]) -> Result<PeerIdentity, AuthError> {
+    let pid = stream.peer_creds().map_err(AuthError::Credentials)?.pid();
+    Ok(PeerIdentity {
+        uid: 0,
+        gid: 0,
+        pid,
+    })
+}
+
+#[cfg(unix)]
 fn parse_uid(value: &str) -> Option<u32> {
     value.trim().parse().ok()
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::parse_uid;
 
