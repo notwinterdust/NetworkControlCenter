@@ -1,0 +1,43 @@
+import type { ProcessView } from "../bindings/ProcessView";
+import { formatBytes, formatRate } from "../lib/format";
+import { reasonLabel } from "../lib/keys";
+import { state } from "../stores/engine";
+import { selected, toggle } from "../stores/selection";
+
+export function ProcessRow(props: { p: ProcessView }) {
+  const checked = () => selected().has(props.p.id);
+
+  const stateCell = () => {
+    const block = props.p.block_state;
+    switch (block.kind) {
+      case "allowed":
+        return "Allowed";
+      case "pending":
+        return "Blocking...";
+      case "blocked":
+        return (
+          <>
+            Blocked{" "}
+            <small>{props.p.reasons.map((reason) => reasonLabel(reason, state.rules)).join(", ")}</small>
+          </>
+        );
+      case "failed":
+        return `Failed: ${block.message}`;
+    }
+  };
+
+  return (
+    <tr>
+      <td>
+        <input type="checkbox" checked={checked()} onChange={() => toggle(props.p.id)} />
+      </td>
+      <td title={props.p.exe ?? ""}>{props.p.name}</td>
+      <td>{props.p.pid}</td>
+      <td>{formatRate(props.p.up_bytes_per_sec)}</td>
+      <td>{formatRate(props.p.down_bytes_per_sec)}</td>
+      <td>{formatBytes(props.p.total_up_bytes)}</td>
+      <td>{formatBytes(props.p.total_down_bytes)}</td>
+      <td>{stateCell()}</td>
+    </tr>
+  );
+}
