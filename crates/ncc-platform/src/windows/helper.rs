@@ -87,7 +87,7 @@ impl HelperInstaller for WindowsHelperInstaller {
             // Nothing to remove.
             return Ok(());
         }
-        shell_execute(&binary, None)
+        shell_execute(&binary, Some("uninstall"))
     }
 }
 
