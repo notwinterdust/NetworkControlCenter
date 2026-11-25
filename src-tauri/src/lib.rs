@@ -22,9 +22,9 @@ use crate::client::EngineClient;
 use crate::state::{AppState, InertHelperInstaller};
 use crate::supervisor::SupervisorHandle;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use crate::client::ipc::IpcEngineClient;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use crate::supervisor::ConnectionSupervisor;
 
 /// Environment variable that selects in-process mode in development builds.
@@ -110,16 +110,16 @@ fn build_host(
 ) -> anyhow::Result<Host> {
     match mode {
         HostMode::InProc => build_inproc(app, engine_handle),
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         HostMode::Daemon => build_daemon(),
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         HostMode::Daemon => anyhow::bail!("daemon mode is not implemented on this OS yet"),
     }
 }
 
 /// Daemon startup: talk to the privileged helper over its local socket and let
 /// the connection supervisor own reconnects.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn build_daemon() -> anyhow::Result<Host> {
     let client = Arc::new(IpcEngineClient::new());
     let helper: Arc<dyn HelperInstaller> = Arc::from(ncc_platform::build_helper());

@@ -169,7 +169,68 @@ fn current_user() -> Result<String, ApiError> {
     Ok(uid.to_string())
 }
 
+/// The current user's SID in SDDL form (e.g. `S-1-5-21-...`), used by the helper
+/// installer to build the named pipe's DACL.
 #[cfg(windows)]
 fn current_user() -> Result<String, ApiError> {
-    Err(AppError::unsupported("reading the current user SID is not implemented yet").to_api())
+    use windows::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL};
+    use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER};
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    let internal = |message: String| AppError::internal(message).to_api();
+
+    let mut token = HANDLE::default();
+    // SAFETY: the process pseudo-handle is always valid; `token` is written on success.
+    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }
+        .map_err(|err| internal(format!("could not open the process token: {err}")))?;
+
+    // A null buffer reports the required size in `needed`.
+    let mut needed = 0u32;
+    // SAFETY: a null buffer with length 0 is the documented way to query the size.
+    let _ = unsafe { GetTokenInformation(token, TokenUser, None, 0, &mut needed) };
+    if needed == 0 {
+        // SAFETY: the token handle opened above is no longer needed.
+        unsafe {
+            let _ = CloseHandle(token);
+        }
+        return Err(internal(
+            "could not size the process token information".to_string(),
+        ));
+    }
+
+    let mut buffer = vec![0u8; needed as usize];
+    // SAFETY: `buffer` holds exactly `needed` bytes, the size reported above.
+    let result = unsafe {
+        GetTokenInformation(
+            token,
+            TokenUser,
+            Some(buffer.as_mut_ptr().cast()),
+            needed,
+            &mut needed,
+        )
+    };
+    // SAFETY: the token handle opened above is no longer needed.
+    unsafe {
+        let _ = CloseHandle(token);
+    }
+    result.map_err(|err| internal(format!("could not read the process token: {err}")))?;
+
+    // SAFETY: `TokenUser` filled the buffer with a `TOKEN_USER` whose `Sid` points
+    // into `buffer`, which stays alive for the rest of the function.
+    let sid = unsafe { (*(buffer.as_ptr() as *const TOKEN_USER)).User.Sid };
+
+    let mut sid_string = windows::core::PWSTR::null();
+    // SAFETY: `sid` points into `buffer`; on success `sid_string` owns a new buffer.
+    unsafe { ConvertSidToStringSidW(sid, &mut sid_string) }
+        .map_err(|err| internal(format!("could not format the user SID: {err}")))?;
+    // SAFETY: `ConvertSidToStringSidW` produced a valid NUL-terminated string.
+    let text = unsafe { sid_string.to_string() }
+        .map_err(|err| internal(format!("the user SID is not valid UTF-16: {err}")))?;
+    // SAFETY: the string was allocated by the OS and must be released with `LocalFree`.
+    unsafe {
+        let _ = LocalFree(Some(HLOCAL(sid_string.0.cast())));
+    }
+
+    Ok(text)
 }

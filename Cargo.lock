@@ -2233,6 +2233,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "futures-util",
+ "interprocess",
  "libc",
  "ncc-core",
  "ncc-platform",
@@ -2248,6 +2249,7 @@ dependencies = [
  "toml 0.8.2",
  "tracing",
  "tracing-subscriber",
+ "windows 0.62.2",
 ]
 
 [[package]]

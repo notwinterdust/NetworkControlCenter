@@ -24,7 +24,7 @@ impl SupervisorHandle {
     }
 }
 
-#[cfg(unix)]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod daemon {
     use std::sync::Arc;
     use std::time::Duration;
@@ -110,5 +110,5 @@ mod daemon {
     }
 }
 
-#[cfg(unix)]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub use daemon::ConnectionSupervisor;

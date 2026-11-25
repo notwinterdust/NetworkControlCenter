@@ -37,6 +37,10 @@ toml = "0.8"
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
 
+[target.'cfg(target_os = "windows")'.dependencies]
+interprocess = { version = "2", features = ["tokio"] }
+windows = { workspace = true }
+
 [features]
 default = []
 inproc = []

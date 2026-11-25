@@ -24,7 +24,9 @@ function hostTriple() {
 const target = valueOf("--target");
 const triple = target ?? hostTriple();
 const profile = args.includes("--debug") ? "debug" : "release";
-const extension = process.platform === "win32" ? ".exe" : "";
+// Derive the executable suffix from the target triple (not the host) so that
+// cross-compiling to a Windows target produces `ncc-daemon-<triple>.exe`.
+const extension = triple.includes("windows") ? ".exe" : "";
 
 const cargoArgs = ["build", "-p", "ncc-daemon", "--profile", profile];
 if (target !== undefined) {

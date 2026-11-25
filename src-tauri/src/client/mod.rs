@@ -5,7 +5,7 @@
 //! * `ipc::IpcEngineClient` talks to the privileged daemon over local IPC.
 
 pub mod inproc;
-#[cfg(unix)]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod ipc;
 
 use async_trait::async_trait;

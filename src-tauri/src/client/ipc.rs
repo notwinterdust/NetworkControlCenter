@@ -18,8 +18,7 @@ use ncc_types::{
 };
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
-use tokio::net::UnixStream;
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{broadcast, mpsc, oneshot, watch, Mutex};
 use tokio::task::JoinHandle;
 use tokio_util::codec::{FramedRead, FramedWrite, LengthDelimitedCodec};
@@ -30,8 +29,25 @@ const MAX_FRAME_LENGTH: usize = 4 * 1024 * 1024;
 const SILENCE_TIMEOUT: Duration = Duration::from_secs(10);
 const CALL_TIMEOUT: Duration = Duration::from_secs(15);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Default local-socket name when running against the installed service.
+///
+/// On Unix this is the Unix domain socket path; on Windows it is the named pipe
+/// name (`GenericNamespaced` prepends `\\.\pipe\`).
+#[cfg(unix)]
 const DEFAULT_SOCKET_PATH: &str = "/run/ncc/daemon.sock";
+#[cfg(windows)]
+const DEFAULT_SOCKET_PATH: &str = "ncc-daemon";
+
+/// World-readable daemon config used to pre-check the allowed users on Unix.
+#[cfg(unix)]
 const CONFIG_PATH: &str = "/etc/ncc/daemon.toml";
+
+/// The connected transport: a Unix domain socket or a Windows named pipe.
+#[cfg(unix)]
+type Conn = tokio::net::UnixStream;
+#[cfg(windows)]
+type Conn = interprocess::local_socket::tokio::Stream;
 
 type Pending = oneshot::Sender<Result<Option<Value>, ApiError>>;
 
@@ -98,25 +114,21 @@ impl IpcEngineClient {
             return Err(ConnectError::AuthDenied);
         }
 
-        let stream = match tokio::time::timeout(
-            CONNECT_TIMEOUT,
-            UnixStream::connect(&self.inner.socket_path),
-        )
-        .await
-        {
-            Ok(Ok(stream)) => stream,
-            Ok(Err(err)) => {
-                self.set_state(ConnectionState::Disconnected);
-                return Err(ConnectError::Io(err.to_string()));
-            }
-            Err(_) => {
-                self.set_state(ConnectionState::Disconnected);
-                return Err(ConnectError::Timeout);
-            }
-        };
+        let stream =
+            match tokio::time::timeout(CONNECT_TIMEOUT, connect(&self.inner.socket_path)).await {
+                Ok(Ok(stream)) => stream,
+                Ok(Err(err)) => {
+                    self.set_state(ConnectionState::Disconnected);
+                    return Err(ConnectError::Io(err.to_string()));
+                }
+                Err(_) => {
+                    self.set_state(ConnectionState::Disconnected);
+                    return Err(ConnectError::Timeout);
+                }
+            };
 
         self.set_state(ConnectionState::Connecting);
-        let (read_half, write_half) = stream.into_split();
+        let (read_half, write_half) = tokio::io::split(stream);
         let (tx, rx) = mpsc::channel::<Frame>(64);
         let writer = tokio::spawn(writer_loop(write_half, rx));
         let reader = tokio::spawn(reader_loop(self.inner.clone(), read_half));
@@ -363,7 +375,10 @@ impl Inner {
     }
 }
 
-async fn writer_loop(write_half: OwnedWriteHalf, mut rx: mpsc::Receiver<Frame>) {
+async fn writer_loop<W>(write_half: W, mut rx: mpsc::Receiver<Frame>)
+where
+    W: AsyncWrite + Unpin,
+{
     let mut writer = FramedWrite::new(write_half, codec());
     while let Some(frame) = rx.recv().await {
         let bytes = match serde_json::to_vec(&frame) {
@@ -379,7 +394,10 @@ async fn writer_loop(write_half: OwnedWriteHalf, mut rx: mpsc::Receiver<Frame>) 
     }
 }
 
-async fn reader_loop(inner: Arc<Inner>, read_half: OwnedReadHalf) {
+async fn reader_loop<R>(inner: Arc<Inner>, read_half: R)
+where
+    R: AsyncRead + Unpin,
+{
     let mut reader = FramedRead::new(read_half, codec());
     loop {
         let next = match tokio::time::timeout(SILENCE_TIMEOUT, reader.next()).await {
@@ -453,8 +471,34 @@ fn default_socket_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(DEFAULT_SOCKET_PATH))
 }
 
+/// Connect to the helper over the platform local socket.
+#[cfg(unix)]
+async fn connect(socket_path: &Path) -> std::io::Result<Conn> {
+    Conn::connect(socket_path).await
+}
+
+/// Windows: connect to the daemon's named pipe. `GenericNamespaced` prepends
+/// `\\.\pipe\` to the plain name.
+#[cfg(windows)]
+async fn connect(socket_path: &Path) -> std::io::Result<Conn> {
+    use interprocess::local_socket::traits::tokio::Stream as _;
+    use interprocess::local_socket::{GenericNamespaced, ToNsName};
+
+    let name = socket_path
+        .to_str()
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "the pipe name is not valid UTF-8",
+            )
+        })?
+        .to_ns_name::<GenericNamespaced>()?;
+    Conn::connect(name).await
+}
+
 /// The daemon refuses peers that are not listed in `daemon.toml`. Checking the
 /// world-readable config first turns an immediate EOF into `AuthDenied`.
+#[cfg(unix)]
 fn local_user_allowed() -> bool {
     // SAFETY: `getuid` takes no arguments and has no failure mode.
     let uid = unsafe { libc::getuid() };
@@ -478,9 +522,17 @@ fn local_user_allowed() -> bool {
         .any(|value| value.trim() == uid.to_string())
 }
 
-#[cfg(test)]
+/// The named-pipe DACL is enforced by the OS, so there is nothing to pre-check:
+/// the connect either succeeds or fails with `PermissionDenied`.
+#[cfg(windows)]
+fn local_user_allowed() -> bool {
+    true
+}
+
+#[cfg(all(test, unix))]
 mod tests {
     use ncc_types::{DaemonInfo, InterfaceInfo};
+    use tokio::net::unix::OwnedReadHalf;
     use tokio::net::UnixListener;
     use tokio_util::codec::{FramedRead, FramedWrite};
 
