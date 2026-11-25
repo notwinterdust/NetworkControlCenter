@@ -22,10 +22,13 @@ jobs:
         include:
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
+            bundles: deb,rpm,appimage
           - os: windows-latest
             target: x86_64-pc-windows-msvc
+            bundles: nsis
           - os: macos-latest
             target: aarch64-apple-darwin
+            bundles: app,dmg
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -54,6 +57,11 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm gen:types
+      - run: pnpm exec tsc --noEmit
+      - run: cargo test -p ncc-core --features testing
+      - name: Test the helper
+        if: matrix.os == 'ubuntu-22.04'
+        run: cargo test -p ncc-daemon
       - run: pnpm build
       - run: pnpm prepare-sidecar --target ${{ matrix.target }}
 
@@ -62,7 +70,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          args: --target ${{ matrix.target }}
+          args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
           # Publish only when the workflow is not a dry run.
           tagName: ${{ inputs.dry_run && '' || 'v__VERSION__' }}
           releaseName: ${{ inputs.dry_run && '' || 'ncc v__VERSION__' }}
