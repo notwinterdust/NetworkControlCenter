@@ -5,6 +5,11 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
+description = "ncc privileged helper daemon (root / SYSTEM)"
+
+[[bin]]
+name = "ncc-daemon"
+path = "src/main.rs"
 
 [dependencies]
 ncc-types = { workspace = true }
@@ -14,4 +19,18 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
 tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["codec"] }
+interprocess = { version = "2", features = ["tokio"] }
+futures-util = { version = "0.3", features = ["sink"] }
+bytes = "1"
+clap = { version = "4", features = ["derive"] }
+toml = "0.8"
+anyhow = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
+[dev-dependencies]
+ncc-core = { workspace = true, features = ["testing"] }

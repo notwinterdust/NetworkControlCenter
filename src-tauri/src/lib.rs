@@ -22,8 +22,15 @@ use crate::client::EngineClient;
 use crate::state::{AppState, InertHelperInstaller};
 use crate::supervisor::SupervisorHandle;
 
+#[cfg(target_os = "linux")]
+use crate::client::ipc::IpcEngineClient;
+#[cfg(target_os = "linux")]
+use crate::supervisor::ConnectionSupervisor;
+
 /// Environment variable that selects in-process mode in development builds.
+#[cfg(all(feature = "inproc", debug_assertions))]
 const MODE_ENV: &str = "NCC_MODE";
+#[cfg(all(feature = "inproc", debug_assertions))]
 const MODE_INPROC: &str = "inproc";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -103,11 +110,34 @@ fn build_host(
 ) -> anyhow::Result<Host> {
     match mode {
         HostMode::InProc => build_inproc(app, engine_handle),
-        // The IPC client arrives with the daemon milestone.
-        HostMode::Daemon => anyhow::bail!(
-            "daemon mode is not available in this build; set {MODE_ENV}={MODE_INPROC} to run in-process"
-        ),
+        #[cfg(target_os = "linux")]
+        HostMode::Daemon => build_daemon(),
+        #[cfg(not(target_os = "linux"))]
+        HostMode::Daemon => anyhow::bail!("daemon mode is not implemented on this OS yet"),
     }
+}
+
+/// Daemon startup: talk to the privileged helper over its local socket and let
+/// the connection supervisor own reconnects.
+#[cfg(target_os = "linux")]
+fn build_daemon() -> anyhow::Result<Host> {
+    let client = Arc::new(IpcEngineClient::new());
+    let helper: Arc<dyn HelperInstaller> = Arc::from(ncc_platform::build_helper());
+    let (supervisor, poke_rx) = SupervisorHandle::channel();
+
+    let supervisor_client = client.clone();
+    let supervisor_helper = helper.clone();
+    tauri::async_runtime::spawn(async move {
+        ConnectionSupervisor::new(supervisor_client, supervisor_helper)
+            .run(poke_rx)
+            .await;
+    });
+
+    Ok(Host {
+        client,
+        helper,
+        supervisor,
+    })
 }
 
 /// InProc startup: `EngineConfig { mode: InProc, own_pid, protected_images: [current_exe],

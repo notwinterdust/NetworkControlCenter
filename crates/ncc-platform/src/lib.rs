@@ -40,6 +40,12 @@ impl Clock for SystemClock {
     }
 }
 
+/// Build only the helper installer, without constructing the other ports.
+#[cfg(target_os = "linux")]
+pub fn build_helper() -> Box<dyn ncc_core::HelperInstaller> {
+    Box::new(linux::LinuxHelperInstaller::new())
+}
+
 /// Build the platform bundle for the OS this binary was compiled for.
 #[cfg(target_os = "linux")]
 pub fn build_platform() -> Platform {
