@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js";
 
 import type { Notice } from "../bindings/Notice";
+import type { StateFilter } from "../lib/filter";
 import type { SortColumn, SortSpec } from "../lib/sort";
 import { describe, toApiError } from "../api/errors";
 
@@ -9,14 +10,19 @@ export type UiNotice = Notice;
 const MAX_NOTICES = 5;
 
 const [filterText, setFilterTextSignal] = createSignal("");
+const [stateFilter, setStateFilterSignal] = createSignal<StateFilter>("all");
 const [sort, setSortSignal] = createSignal<SortSpec>({ column: "down", dir: "desc" });
 const [notices, setNotices] = createSignal<UiNotice[]>([]);
 const [busy, setBusy] = createSignal(false);
 
-export { filterText, sort, notices, busy };
+export { filterText, stateFilter, sort, notices, busy };
 
 export function setFilterText(value: string): void {
   setFilterTextSignal(value);
+}
+
+export function setStateFilter(value: StateFilter): void {
+  setStateFilterSignal(value);
 }
 
 /** Same column flips the direction; a new column starts ascending for `name`, descending otherwise. */

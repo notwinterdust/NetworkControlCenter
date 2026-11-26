@@ -34,4 +34,19 @@ describe("filterProcesses", () => {
   it("returns an empty list when nothing matches", () => {
     expect(filterProcesses(list, "does-not-exist")).toEqual([]);
   });
+
+  it("supports multi-token AND matching and negation", () => {
+    expect(filterProcesses(list, "/usr/ -firefox").map((p) => p.pid)).toEqual([30]);
+    expect(filterProcesses(list, "node pid:30").map((p) => p.pid)).toEqual([30]);
+  });
+
+  it("supports stateFilter", () => {
+    const withTraffic = [
+      processView({ id: "1:1", pid: 10, name: "a", down_bytes_per_sec: 100 }),
+      processView({ id: "2:1", pid: 20, name: "b", block_state: { kind: "blocked" } }),
+    ];
+    expect(filterProcesses(withTraffic, "", "active").map((p) => p.pid)).toEqual([10]);
+    expect(filterProcesses(withTraffic, "", "blocked").map((p) => p.pid)).toEqual([20]);
+    expect(filterProcesses(withTraffic, "", "allowed").map((p) => p.pid)).toEqual([10]);
+  });
 });

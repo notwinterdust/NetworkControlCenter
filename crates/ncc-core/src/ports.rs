@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use async_trait::async_trait;
-use ncc_types::{Granularity, InterfaceId, InterfaceInfo, InterfaceSelection, ProcessKey};
+use ncc_types::{Granularity, InterfaceId, InterfaceInfo, InterfaceSelection, ProcessKey, RateLimit};
 use tokio::sync::mpsc;
 
 /// Source-level failures (process list, traffic capture, interfaces, spawn).
@@ -60,6 +60,7 @@ pub trait ProcessSource: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DesiredState {
     pub global_block: bool,
+    pub global_rate_limit: RateLimit,
     /// Filled only when granularity = `Pid`.
     pub blocked_pids: BTreeSet<ProcessKey>,
     /// Normalized paths, only when granularity = `Image`.

@@ -7,20 +7,24 @@ const CONFIRM_MESSAGE = "Remove all enforcement rules and unblock every process?
 
 export function RulesPanel() {
   const reset = () => {
-    if (!window.confirm(CONFIRM_MESSAGE)) {
-      return;
-    }
+    if (!window.confirm(CONFIRM_MESSAGE)) return;
     void runCommand(() => resetEnforcement());
   };
 
   return (
-    <section>
-      <h2>Rules</h2>
-      <RuleList />
-      <AddExecutableRuleForm />
-      <button type="button" disabled={busy()} onClick={reset}>
-        Remove all enforcement (panic)
-      </button>
+    <section class="rules-panel">
+      <div class="rules-header">
+        <h2>Active rules</h2>
+        <button type="button" class="danger" disabled={busy()} onClick={reset}>
+          Remove all
+        </button>
+      </div>
+      <div class="rules-table-wrap">
+        <RuleList />
+      </div>
+      <div class="rules-add-form">
+        <AddExecutableRuleForm />
+      </div>
     </section>
   );
 }

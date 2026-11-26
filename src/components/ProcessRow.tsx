@@ -26,8 +26,23 @@ export function ProcessRow(props: { p: ProcessView }) {
     }
   };
 
+  const stateClass = () => {
+    switch (props.p.block_state.kind) {
+      case "allowed": return "state-allowed";
+      case "pending": return "state-pending";
+      case "blocked": return "state-blocked";
+      case "failed":  return "state-failed";
+    }
+  };
+
+  const handleRowClick = (e: MouseEvent) => {
+    // If the click landed directly on the checkbox let its own onChange handle it
+    if ((e.target as HTMLElement).tagName === "INPUT") return;
+    toggle(props.p.id);
+  };
+
   return (
-    <tr>
+    <tr class={checked() ? "selected" : ""} onClick={handleRowClick} style="cursor:pointer">
       <td>
         <input type="checkbox" checked={checked()} onChange={() => toggle(props.p.id)} />
       </td>
@@ -37,7 +52,7 @@ export function ProcessRow(props: { p: ProcessView }) {
       <td>{formatRate(props.p.down_bytes_per_sec)}</td>
       <td>{formatBytes(props.p.total_up_bytes)}</td>
       <td>{formatBytes(props.p.total_down_bytes)}</td>
-      <td>{stateCell()}</td>
+      <td class={stateClass()}>{stateCell()}</td>
     </tr>
   );
 }

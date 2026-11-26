@@ -11,6 +11,7 @@ import type { InterfaceInfo } from "../bindings/InterfaceInfo";
 import type { Rule } from "../bindings/Rule";
 import type { RuleIdRequest } from "../bindings/RuleIdRequest";
 import type { SetGlobalBlockRequest } from "../bindings/SetGlobalBlockRequest";
+import type { SetGlobalRateLimitRequest } from "../bindings/SetGlobalRateLimitRequest";
 import type { SetInterfaceRequest } from "../bindings/SetInterfaceRequest";
 import type { SetRuleEnabledRequest } from "../bindings/SetRuleEnabledRequest";
 import type { Settings } from "../bindings/Settings";
@@ -65,6 +66,10 @@ export function setInterface(request: SetInterfaceRequest): Promise<Settings> {
 
 export function updateSettings(request: SettingsPatch): Promise<Settings> {
   return call<Settings>("update_settings", { request });
+}
+
+export function setGlobalRateLimit(request: SetGlobalRateLimitRequest): Promise<Settings> {
+  return call<Settings>("set_global_rate_limit", { request });
 }
 
 export function listInterfaces(): Promise<InterfaceInfo[]> {

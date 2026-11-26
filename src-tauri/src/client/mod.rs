@@ -11,8 +11,8 @@ pub mod ipc;
 use async_trait::async_trait;
 use ncc_types::{
     AddExecutableRuleRequest, ApiError, BatchResult, BlockRequest, ConnectionState, EngineEvent,
-    GlobalStatus, InterfaceInfo, InterfaceSelection, Rule, RuleId, SetGlobalBlockRequest, Settings,
-    SettingsPatch, Snapshot, UnblockRequest,
+    GlobalStatus, InterfaceInfo, InterfaceSelection, Rule, RuleId, SetGlobalBlockRequest,
+    SetGlobalRateLimitRequest, Settings, SettingsPatch, Snapshot, UnblockRequest,
 };
 use tokio::sync::{broadcast, watch};
 
@@ -35,6 +35,10 @@ pub trait EngineClient: Send + Sync {
     async fn confirm_global(&self) -> Result<GlobalStatus, ApiError>;
     async fn set_interface(&self, selection: InterfaceSelection) -> Result<Settings, ApiError>;
     async fn update_settings(&self, patch: SettingsPatch) -> Result<Settings, ApiError>;
+    async fn set_global_rate_limit(
+        &self,
+        request: SetGlobalRateLimitRequest,
+    ) -> Result<Settings, ApiError>;
     async fn list_interfaces(&self) -> Result<Vec<InterfaceInfo>, ApiError>;
     async fn reset_enforcement(&self) -> Result<(), ApiError>;
 

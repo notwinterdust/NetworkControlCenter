@@ -27,12 +27,14 @@ export function GlobalConfirmDialog() {
           <p>
             Network is blocked. Keep it blocked? Reverting in {formatDeadline(target(), now())}
           </p>
-          <button type="button" onClick={keep}>
-            Keep
-          </button>
-          <button type="button" onClick={revert}>
-            Revert now
-          </button>
+          <div class="dialog-actions">
+            <button type="button" onClick={revert}>
+              Revert now
+            </button>
+            <button type="button" onClick={keep}>
+              Keep blocked
+            </button>
+          </div>
         </dialog>
       )}
     </Show>

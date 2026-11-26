@@ -10,8 +10,8 @@ use futures_util::{SinkExt, StreamExt};
 use ncc_core::EngineHandle;
 use ncc_types::{
     AddExecutableRuleRequest, ApiError, BlockRequest, EngineEvent, ErrorCode, Frame, Hello,
-    RuleIdRequest, SetGlobalBlockRequest, SetInterfaceRequest, SetRuleEnabledRequest,
-    SettingsPatch, UnblockRequest, Welcome, PROTOCOL_VERSION,
+    RuleIdRequest, SetGlobalBlockRequest, SetGlobalRateLimitRequest, SetInterfaceRequest,
+    SetRuleEnabledRequest, SettingsPatch, UnblockRequest, Welcome, PROTOCOL_VERSION,
 };
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -300,6 +300,15 @@ async fn dispatch(
             Some(json(
                 handle
                     .update_settings(request)
+                    .await
+                    .map_err(|err| err.to_api())?,
+            )?)
+        }
+        "set_global_rate_limit" => {
+            let request: SetGlobalRateLimitRequest = decode(params)?;
+            Some(json(
+                handle
+                    .set_global_rate_limit(request)
                     .await
                     .map_err(|err| err.to_api())?,
             )?)

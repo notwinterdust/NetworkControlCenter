@@ -2,8 +2,8 @@
 
 use ncc_types::{
     AddExecutableRuleRequest, BatchResult, BlockRequest, GlobalStatus, InterfaceInfo,
-    InterfaceSelection, Rule, RuleId, SetGlobalBlockRequest, Settings, SettingsPatch, Snapshot,
-    UnblockRequest,
+    InterfaceSelection, Rule, RuleId, SetGlobalBlockRequest, SetGlobalRateLimitRequest, Settings,
+    SettingsPatch, Snapshot, UnblockRequest,
 };
 use tokio::sync::oneshot;
 
@@ -37,6 +37,10 @@ pub enum Command {
     ),
     UpdateSettings(
         SettingsPatch,
+        oneshot::Sender<Result<Settings, EngineError>>,
+    ),
+    SetGlobalRateLimit(
+        SetGlobalRateLimitRequest,
         oneshot::Sender<Result<Settings, EngineError>>,
     ),
     ListInterfaces(oneshot::Sender<Result<Vec<InterfaceInfo>, EngineError>>),

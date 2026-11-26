@@ -29,7 +29,7 @@ function targetText(rule: Rule): string {
 
 export function RuleList() {
   return (
-    <Show when={state.rules.length > 0} fallback={<p>No rules.</p>}>
+    <Show when={state.rules.length > 0} fallback={<p class="empty-state">No rules.</p>}>
       <table>
         <thead>
           <tr>

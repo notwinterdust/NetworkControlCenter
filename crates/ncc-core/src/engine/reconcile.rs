@@ -26,7 +26,7 @@ pub async fn reconcile(state: &mut EngineState) {
         notes: state.caps.notes.clone(),
     };
 
-    let (desired, unenforceable) = DesiredStateBuilder::build(
+    let (mut desired, unenforceable) = DesiredStateBuilder::build(
         &state.tracker,
         &state.rules,
         state.global.is_on(),
@@ -34,6 +34,7 @@ pub async fn reconcile(state: &mut EngineState) {
         state.cfg.own_pid,
         &state.cfg.protected_images,
     );
+    desired.global_rate_limit = state.settings.global_rate_limit;
 
     state.unenforceable_map = unenforceable
         .into_iter()

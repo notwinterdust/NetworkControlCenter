@@ -26,7 +26,11 @@ export function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
     processes: [],
     interfaces: [],
     rules: [],
-    settings: { interface: { kind: "all" }, tick_ms: 1000 },
+    settings: {
+      interface: { kind: "all" },
+      tick_ms: 1000,
+      global_rate_limit: { up_kbps: null, down_kbps: null },
+    },
     global: { enabled: false, pending_confirm_deadline_ms: null },
     capabilities: {
       block_granularity: "pid",

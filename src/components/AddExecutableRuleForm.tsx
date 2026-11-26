@@ -27,9 +27,7 @@ export function AddExecutableRuleForm() {
 
   const add = async () => {
     const value = path().trim();
-    if (value === "") {
-      return;
-    }
+    if (value === "") return;
     const trimmedNote = note().trim();
     const created = await runCommand(() =>
       addExecutableRule({
@@ -49,40 +47,53 @@ export function AddExecutableRuleForm() {
   return (
     <fieldset>
       <legend>Add executable rule</legend>
-      <label>
-        Path or file name:{" "}
-        <input type="text" value={path()} onInput={(event) => setPath(event.currentTarget.value)} />
-      </label>{" "}
-      <button type="button" onClick={() => void browse()}>
-        Browse
-      </button>{" "}
-      <label>
-        Match:{" "}
-        <select value={mode()} onChange={(event) => setMode(event.currentTarget.value as PathMatchMode)}>
-          <option value="exact_path">exact_path</option>
-          <option value="file_name">file_name</option>
-        </select>
-      </label>{" "}
-      <label>
+
+      {/* Title row */}
+      <div class="add-rule-title">Add Executable Rule</div>
+
+      {/* Grid form */}
+      <div class="add-rule-grid">
+        <label>Path</label>
         <input
-          type="checkbox"
-          checked={includeDescendants()}
-          onChange={(event) => setIncludeDescendants(event.currentTarget.checked)}
+          type="text"
+          value={path()}
+          placeholder="/usr/bin/app"
+          onInput={(e) => setPath(e.currentTarget.value)}
         />
-        Include children
-      </label>{" "}
-      <label>
-        Note:{" "}
+
+        <label>Match</label>
+        <select value={mode()} onChange={(e) => setMode(e.currentTarget.value as PathMatchMode)}>
+          <option value="exact_path">exact path</option>
+          <option value="file_name">file name</option>
+        </select>
+
+        <label>Note</label>
         <input
           type="text"
           maxLength={NOTE_MAX}
+          placeholder="optional"
           value={note()}
-          onInput={(event) => setNote(event.currentTarget.value)}
+          onInput={(e) => setNote(e.currentTarget.value)}
         />
-      </label>{" "}
-      <button type="button" disabled={path().trim() === "" || busy()} onClick={() => void add()}>
-        Add
-      </button>
+      </div>
+
+      {/* Action row */}
+      <div class="add-rule-actions">
+        <div class="add-rule-checks">
+          <label>
+            <input
+              type="checkbox"
+              checked={includeDescendants()}
+              onChange={(e) => setIncludeDescendants(e.currentTarget.checked)}
+            />
+            Include children
+          </label>
+        </div>
+        <button type="button" onClick={() => void browse()}>Browse</button>
+        <button type="button" disabled={path().trim() === "" || busy()} onClick={() => void add()}>
+          Add rule
+        </button>
+      </div>
     </fieldset>
   );
 }

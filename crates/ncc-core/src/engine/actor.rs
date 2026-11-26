@@ -5,8 +5,9 @@ use std::time::Duration;
 
 use ncc_types::{
     AddExecutableRuleRequest, BatchResult, BlockRequest, ExecutablePattern, GlobalStatus,
-    InterfaceSelection, ItemOutcome, ItemResult, NoticeLevel, ProcessKey, Rule, RuleAction, RuleId,
-    RuleScope, SetGlobalBlockRequest, Settings, SettingsPatch, UnblockRequest,
+    InterfaceSelection, ItemOutcome, ItemResult, NoticeLevel, ProcessKey, RateLimit, Rule,
+    RuleAction, RuleId, RuleScope, SetGlobalBlockRequest, SetGlobalRateLimitRequest, Settings,
+    SettingsPatch, UnblockRequest,
 };
 use tokio::sync::mpsc;
 use tokio::time::MissedTickBehavior;
@@ -179,6 +180,9 @@ impl EngineActor {
             }
             Command::UpdateSettings(patch, reply) => {
                 let _ = reply.send(self.update_settings(patch));
+            }
+            Command::SetGlobalRateLimit(req, reply) => {
+                let _ = reply.send(self.set_global_rate_limit(req).await);
             }
             Command::ListInterfaces(reply) => {
                 let _ = reply.send(Ok(self.state.interfaces.clone()));
@@ -531,8 +535,27 @@ impl EngineActor {
         Ok(self.state.settings.clone())
     }
 
+    async fn set_global_rate_limit(
+        &mut self,
+        req: SetGlobalRateLimitRequest,
+    ) -> Result<Settings, EngineError> {
+        let previous = self.state.settings.global_rate_limit;
+        self.state.settings.global_rate_limit = req.limit;
+        if let Err(err) = self.save_settings() {
+            self.state.settings.global_rate_limit = previous;
+            return Err(err);
+        }
+        self.reconcile_and_publish().await;
+        if let Some(err) = &self.state.apply_error {
+            return Err(EngineError::EnforcementFailed(err.clone()));
+        }
+        Ok(self.state.settings.clone())
+    }
+
     async fn reset_enforcement(&mut self) -> Result<(), EngineError> {
         self.state.global.disable();
+        self.state.settings.global_rate_limit = RateLimit::default();
+        let _ = self.save_settings();
         self.state.rules.reset_all()?;
         for record in self.state.tracker.values_mut() {
             record.direct_rules.clear();

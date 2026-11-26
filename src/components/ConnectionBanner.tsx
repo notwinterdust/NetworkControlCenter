@@ -23,7 +23,7 @@ function bannerText(connection: ConnectionState): string | null {
 export function ConnectionBanner() {
   return (
     <Show when={bannerText(state.connection)}>
-      {(text) => <p role="status">{text()}</p>}
+      {(text) => <p role="status" class="connection-banner">{text()}</p>}
     </Show>
   );
 }

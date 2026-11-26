@@ -55,6 +55,7 @@ pub fn run() {
             commands::confirm_global,
             commands::set_interface,
             commands::update_settings,
+            commands::set_global_rate_limit,
             commands::list_interfaces,
             commands::reset_enforcement,
             commands::connection_state,

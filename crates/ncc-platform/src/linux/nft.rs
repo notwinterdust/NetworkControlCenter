@@ -4,6 +4,7 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 use ncc_core::EnforceError;
+use ncc_types::RateLimit;
 
 use super::cgroup::BLOCKED_CGROUP;
 
@@ -37,12 +38,18 @@ impl NftManager {
         }
     }
 
-    /// Install or rewrite the whole ruleset, with or without the global drop rule.
+    /// Install or rewrite the whole ruleset, with or without the global drop rule
+    /// and optional global bandwidth limits.
     ///
     /// The whole file is one atomic nftables transaction, so a running ruleset is
     /// never left half-applied.
     pub fn set_global(&self, global: bool) -> Result<(), EnforceError> {
-        self.apply_script(&ruleset(global))
+        self.apply_global(global, RateLimit::default())
+    }
+
+    /// Install or rewrite the whole ruleset with global block and rate limits.
+    pub fn apply_global(&self, global: bool, rate_limit: RateLimit) -> Result<(), EnforceError> {
+        self.apply_script(&ruleset_with_limits(global, rate_limit))
     }
 
     /// Drop the table entirely. A missing table is not an error.
@@ -96,8 +103,13 @@ impl NftManager {
 }
 
 /// The ruleset defined by `enforcer_apply_linux`. The cgroup rule is static; only
-/// the `drop` line at the top of each chain toggles with the global switch.
+/// the `drop` line and optional rate-limit rules toggle with the global switches.
 pub fn ruleset(global: bool) -> String {
+    ruleset_with_limits(global, RateLimit::default())
+}
+
+/// Builds the nftables script for `global` block and `rate_limit` (KB/s).
+pub fn ruleset_with_limits(global: bool, rate_limit: RateLimit) -> String {
     let mut lines = vec![
         format!("add table inet {NFT_TABLE}"),
         format!("delete table inet {NFT_TABLE}"),
@@ -108,6 +120,12 @@ pub fn ruleset(global: bool) -> String {
     ];
     if global {
         lines.push("    drop".to_string());
+    } else if let Some(kbps) = rate_limit.up_kbps {
+        if kbps == 0 {
+            lines.push("    drop".to_string());
+        } else {
+            lines.push(format!("    limit rate over {kbps} kbytes/second drop"));
+        }
     }
     lines.push(format!(
         "    socket cgroupv2 level 1 \"{BLOCKED_CGROUP}\" drop"
@@ -118,6 +136,12 @@ pub fn ruleset(global: bool) -> String {
     lines.push("    iifname \"lo\" accept".to_string());
     if global {
         lines.push("    drop".to_string());
+    } else if let Some(kbps) = rate_limit.down_kbps {
+        if kbps == 0 {
+            lines.push("    drop".to_string());
+        } else {
+            lines.push(format!("    limit rate over {kbps} kbytes/second drop"));
+        }
     }
     lines.push(format!(
         "    socket cgroupv2 level 1 \"{BLOCKED_CGROUP}\" drop"

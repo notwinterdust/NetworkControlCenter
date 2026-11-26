@@ -6,7 +6,8 @@ use ncc_core::{AllowedUser, HelperStatus, HostMode};
 use ncc_types::{
     AddExecutableRuleRequest, ApiError, AppInfo, BatchResult, BlockRequest, ConnectionState,
     GlobalStatus, HelperStatusDto, InterfaceInfo, Rule, RuleIdRequest, SetGlobalBlockRequest,
-    SetInterfaceRequest, SetRuleEnabledRequest, Settings, SettingsPatch, Snapshot, UnblockRequest,
+    SetGlobalRateLimitRequest, SetInterfaceRequest, SetRuleEnabledRequest, Settings,
+    SettingsPatch, Snapshot, UnblockRequest,
 };
 use tauri::State;
 
@@ -84,6 +85,14 @@ pub async fn update_settings(
     request: SettingsPatch,
 ) -> Result<Settings, ApiError> {
     state.client.update_settings(request).await
+}
+
+#[tauri::command]
+pub async fn set_global_rate_limit(
+    state: State<'_, AppState>,
+    request: SetGlobalRateLimitRequest,
+) -> Result<Settings, ApiError> {
+    state.client.set_global_rate_limit(request).await
 }
 
 #[tauri::command]

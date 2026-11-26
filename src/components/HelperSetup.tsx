@@ -10,18 +10,20 @@ export function HelperSetup() {
   };
 
   return (
-    <section>
-      <h2>Helper</h2>
+    <section class="helper-setup">
+      <h2>Helper Service</h2>
       <p>
         The privileged helper service performs the actual blocking. Install it to enable enforcement on this
         machine.
       </p>
-      <button type="button" disabled={busy()} onClick={install}>
-        {updating() ? "Update helper" : "Install helper"}
-      </button>
-      <button type="button" disabled={busy()} onClick={() => {}}>
-        Retry
-      </button>
+      <div class="helper-setup-actions">
+        <button type="button" disabled={busy()} onClick={install}>
+          {updating() ? "Update helper" : "Install helper"}
+        </button>
+        <button type="button" disabled={busy()} onClick={() => {}}>
+          Retry
+        </button>
+      </div>
     </section>
   );
 }

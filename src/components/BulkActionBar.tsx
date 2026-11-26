@@ -35,39 +35,34 @@ export function BulkActionBar() {
     const result = await runCommand(() =>
       blockProcesses({ keys, include_descendants: includeDescendants() }),
     );
-    if (result !== undefined) {
-      handleBatch(result);
-    }
+    if (result !== undefined) handleBatch(result);
   };
 
   const unblock = async () => {
     const keys = selectedViews().map(toKey);
     const result = await runCommand(() => unblockProcesses({ keys }));
-    if (result !== undefined) {
-      handleBatch(result);
-    }
+    if (result !== undefined) handleBatch(result);
   };
 
   return (
-    <section>
-      <span>{selected().size} selected</span>
-      <button type="button" disabled={disabled()} onClick={block}>
-        Block selected
-      </button>
-      <button type="button" disabled={disabled()} onClick={unblock}>
-        Unblock selected
-      </button>
+    <div class="bulk-bar">
+      <span class="count">{selected().size} selected</span>
+      <div class="divider" />
+      <button type="button" disabled={disabled()} onClick={block}>Block</button>
+      <button type="button" disabled={disabled()} onClick={unblock}>Unblock</button>
+      <div class="divider" />
       <label>
         <input
           type="checkbox"
           checked={includeDescendants()}
-          onChange={(event) => setIncludeDescendants(event.currentTarget.checked)}
+          onChange={(e) => setIncludeDescendants(e.currentTarget.checked)}
         />
-        Include child processes
+        Include children
       </label>
+      <div class="bulk-sep" />
       <button type="button" disabled={selected().size === 0} onClick={clear}>
         Clear selection
       </button>
-    </section>
+    </div>
   );
 }

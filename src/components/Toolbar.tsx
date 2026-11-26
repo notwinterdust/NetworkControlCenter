@@ -4,10 +4,10 @@ import { InterfaceSelect } from "./InterfaceSelect";
 
 export function Toolbar() {
   return (
-    <section>
+    <div class="toolbar">
       <FilterInput />
       <InterfaceSelect />
       <GlobalToggle />
-    </section>
+    </div>
   );
 }

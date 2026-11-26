@@ -5,6 +5,7 @@ use crate::error::ApiError;
 use crate::interface::InterfaceSelection;
 use crate::process::ProcessKey;
 use crate::rule::{PathMatchMode, RuleId};
+use crate::settings::RateLimit;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, TS)]
 #[ts(export, export_to = "../../../src/bindings/")]
@@ -64,6 +65,12 @@ pub struct SetInterfaceRequest {
 #[ts(export, export_to = "../../../src/bindings/")]
 pub struct SettingsPatch {
     pub tick_ms: Option<u32>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, TS)]
+#[ts(export, export_to = "../../../src/bindings/")]
+pub struct SetGlobalRateLimitRequest {
+    pub limit: RateLimit,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, TS)]

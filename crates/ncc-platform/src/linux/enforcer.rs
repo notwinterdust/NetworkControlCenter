@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use ncc_core::{
     ApplyReport, DesiredState, EnforceError, Enforcer, EnforcerCapabilities, Granularity,
 };
-use ncc_types::ProcessKey;
+use ncc_types::{ProcessKey, RateLimit};
 
 use super::cgroup::CgroupManager;
 use super::nft::NftManager;
@@ -26,6 +26,7 @@ pub struct LinuxApplied {
     /// Blocked key -> the cgroup directory the process came from.
     pub moved: HashMap<ProcessKey, PathBuf>,
     pub global: bool,
+    pub rate_limit: RateLimit,
 }
 
 /// cgroup v2 + nftables enforcement.
@@ -79,12 +80,20 @@ impl Enforcer for LinuxEnforcer {
             .moved
             .retain(|key, _| Path::new(&proc_path(key.pid)).exists());
 
-        if desired.global_block != self.applied.global {
-            match self.nft.set_global(desired.global_block) {
-                Ok(()) => self.applied.global = desired.global_block,
+        if desired.global_block != self.applied.global
+            || desired.global_rate_limit != self.applied.rate_limit
+        {
+            match self
+                .nft
+                .apply_global(desired.global_block, desired.global_rate_limit)
+            {
+                Ok(()) => {
+                    self.applied.global = desired.global_block;
+                    self.applied.rate_limit = desired.global_rate_limit;
+                }
                 Err(err) => {
                     report.global_ok = false;
-                    tracing::warn!(error = %err, "could not toggle the global block");
+                    tracing::warn!(error = %err, "could not update global nftables state");
                 }
             }
         }

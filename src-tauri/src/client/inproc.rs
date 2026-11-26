@@ -7,8 +7,8 @@ use async_trait::async_trait;
 use ncc_core::{EngineError, EngineHandle};
 use ncc_types::{
     AddExecutableRuleRequest, ApiError, BatchResult, BlockRequest, ConnectionState, EngineEvent,
-    GlobalStatus, InterfaceInfo, InterfaceSelection, Rule, RuleId, SetGlobalBlockRequest, Settings,
-    SettingsPatch, Snapshot, UnblockRequest,
+    GlobalStatus, InterfaceInfo, InterfaceSelection, Rule, RuleId, SetGlobalBlockRequest,
+    SetGlobalRateLimitRequest, Settings, SettingsPatch, Snapshot, UnblockRequest,
 };
 use tokio::sync::{broadcast, watch};
 
@@ -83,6 +83,13 @@ impl EngineClient for InProcEngineClient {
 
     async fn update_settings(&self, patch: SettingsPatch) -> Result<Settings, ApiError> {
         self.handle.update_settings(patch).await.map_err(api)
+    }
+
+    async fn set_global_rate_limit(
+        &self,
+        request: SetGlobalRateLimitRequest,
+    ) -> Result<Settings, ApiError> {
+        self.handle.set_global_rate_limit(request).await.map_err(api)
     }
 
     async fn list_interfaces(&self) -> Result<Vec<InterfaceInfo>, ApiError> {

@@ -21,7 +21,8 @@ use std::time::{Duration, Instant};
 use ncc_types::{
     AddExecutableRuleRequest, BatchResult, BlockRequest, EngineEvent, GlobalStatus, InterfaceInfo,
     InterfaceSelection, Notice, NoticeLevel, PlatformCapabilities, Rule, RuleId,
-    SetGlobalBlockRequest, Settings, SettingsPatch, Snapshot, UnblockRequest,
+    SetGlobalBlockRequest, SetGlobalRateLimitRequest, Settings, SettingsPatch, Snapshot,
+    UnblockRequest,
 };
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::JoinHandle;
@@ -194,6 +195,14 @@ impl EngineHandle {
 
     pub async fn update_settings(&self, patch: SettingsPatch) -> Result<Settings, EngineError> {
         self.request(|reply| Command::UpdateSettings(patch, reply))
+            .await
+    }
+
+    pub async fn set_global_rate_limit(
+        &self,
+        req: SetGlobalRateLimitRequest,
+    ) -> Result<Settings, EngineError> {
+        self.request(|reply| Command::SetGlobalRateLimit(req, reply))
             .await
     }
 

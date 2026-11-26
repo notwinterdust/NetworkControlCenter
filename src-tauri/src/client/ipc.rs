@@ -13,8 +13,8 @@ use futures_util::{SinkExt, StreamExt};
 use ncc_types::{
     AddExecutableRuleRequest, ApiError, BatchResult, BlockRequest, ConnectionState, EngineEvent,
     ErrorCode, Frame, GlobalStatus, Hello, InterfaceInfo, InterfaceSelection, Rule, RuleId,
-    SetGlobalBlockRequest, Settings, SettingsPatch, Snapshot, UnblockRequest, Welcome,
-    PROTOCOL_VERSION,
+    SetGlobalBlockRequest, SetGlobalRateLimitRequest, Settings, SettingsPatch, Snapshot,
+    UnblockRequest, Welcome, PROTOCOL_VERSION,
 };
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -307,6 +307,13 @@ impl EngineClient for IpcEngineClient {
 
     async fn update_settings(&self, patch: SettingsPatch) -> Result<Settings, ApiError> {
         self.call("update_settings", params(patch)?).await
+    }
+
+    async fn set_global_rate_limit(
+        &self,
+        request: SetGlobalRateLimitRequest,
+    ) -> Result<Settings, ApiError> {
+        self.call("set_global_rate_limit", params(request)?).await
     }
 
     async fn list_interfaces(&self) -> Result<Vec<InterfaceInfo>, ApiError> {
