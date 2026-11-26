@@ -128,18 +128,23 @@ pub(crate) async fn serve(config: Option<PathBuf>, shutdown: watch::Receiver<boo
 
 async fn install(allowed: Vec<String>) -> Result<()> {
     require_privilege()?;
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     {
-        install_unix(allowed).await
+        install_linux(allowed).await
     }
     #[cfg(windows)]
     {
         install_windows(allowed).await
     }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = allowed;
+        bail!("service installation is not supported on macOS")
+    }
 }
 
-#[cfg(unix)]
-async fn install_unix(allowed: Vec<String>) -> Result<()> {
+#[cfg(target_os = "linux")]
+async fn install_linux(allowed: Vec<String>) -> Result<()> {
     let mut cfg = DaemonConfig::load(&config_path())?;
     if !allowed.is_empty() {
         cfg.allowed_users = allowed;
@@ -195,7 +200,7 @@ async fn install_windows(allowed: Vec<String>) -> Result<()> {
 async fn uninstall() -> Result<()> {
     require_privilege()?;
     init_tracing("info");
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     {
         service::linux_systemd::stop()?;
         clear_enforcement().await;
@@ -214,14 +219,21 @@ async fn uninstall() -> Result<()> {
         service::windows_scm::uninstall_service()?;
         remove_file_if_exists(&service::windows_scm::installed_path(), "installed binary");
     }
-    tracing::info!("helper uninstalled");
-    Ok(())
+    #[cfg(target_os = "macos")]
+    {
+        bail!("service installation is not supported on macOS");
+    }
+    #[allow(unreachable_code)]
+    {
+        tracing::info!("helper uninstalled");
+        Ok(())
+    }
 }
 
 async fn reset() -> Result<()> {
     require_privilege()?;
     init_tracing("info");
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     service::linux_systemd::stop()?;
     #[cfg(windows)]
     service::windows_scm::stop_service()?;
@@ -298,7 +310,7 @@ fn require_privilege() -> Result<()> {
     Ok(())
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 async fn wait_for_socket(path: &Path, timeout: Duration) -> Result<()> {
     let deadline = tokio::time::Instant::now() + timeout;
     loop {

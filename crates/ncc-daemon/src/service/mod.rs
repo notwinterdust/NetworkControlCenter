@@ -17,3 +17,9 @@ pub fn installed_path() -> std::path::PathBuf {
 pub fn installed_path() -> std::path::PathBuf {
     windows_scm::installed_path()
 }
+
+/// Where `install` places the helper binary on macOS.
+#[cfg(target_os = "macos")]
+pub fn installed_path() -> std::path::PathBuf {
+    std::path::PathBuf::from("/usr/local/bin/ncc-daemon")
+}

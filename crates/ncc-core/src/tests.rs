@@ -200,6 +200,15 @@ fn make_state(
 
 // -- matcher --------------------------------------------------------------
 
+fn abs_path(unix: &str) -> String {
+    if cfg!(windows) {
+        format!("c:{}", unix.replace('/', "\\"))
+    } else {
+        unix.to_string()
+    }
+}
+
+#[cfg(not(windows))]
 #[test]
 fn normalize_path_unix_variants() {
     assert_eq!(matcher::normalize_path("/usr//bin/"), "/usr/bin");
@@ -561,8 +570,14 @@ async fn desired_image_granularity_normalizes_and_dedups() {
     rules.add(rule).expect("add rule");
 
     let mut tracker = ProcessTracker::new(Box::new(FakeProcessSource::new(Vec::new())));
-    tracker.insert_spawned(raw(100, 1, 1, "tool", Some("/usr//bin/tool")), &rules, 0);
-    tracker.insert_spawned(raw(101, 1, 2, "tool", Some("/usr/bin/tool")), &rules, 0);
+    let dup = if cfg!(windows) {
+        "c:\\usr\\\\bin\\tool"
+    } else {
+        "/usr//bin/tool"
+    };
+    let canonical = abs_path("/usr/bin/tool");
+    tracker.insert_spawned(raw(100, 1, 1, "tool", Some(dup)), &rules, 0);
+    tracker.insert_spawned(raw(101, 1, 2, "tool", Some(&canonical)), &rules, 0);
 
     let caps = EnforcerCapabilities {
         granularity: Granularity::Image,
@@ -573,18 +588,19 @@ async fn desired_image_granularity_normalizes_and_dedups() {
     let (desired, _) = DesiredStateBuilder::build(&tracker, &rules, false, &caps, 999, &[]);
 
     assert_eq!(desired.blocked_images.len(), 1);
-    assert!(desired.blocked_images.contains("/usr/bin/tool"));
+    assert!(desired.blocked_images.contains(&canonical));
 }
 
 #[tokio::test]
 async fn desired_image_explicit_shared_image_is_enforced() {
     let dir = TempDir::new();
     let mut rules = RuleStore::new(dir.path().join("rules.json"));
-    let rule = exe_rule("r1", "/usr/bin/cmd.exe", PathMatchMode::ExactPath, false);
+    let target = abs_path("/usr/bin/cmd.exe");
+    let rule = exe_rule("r1", &target, PathMatchMode::ExactPath, false);
     rules.add(rule).expect("add rule");
 
     let mut tracker = ProcessTracker::new(Box::new(FakeProcessSource::new(Vec::new())));
-    tracker.insert_spawned(raw(100, 1, 1, "cmd", Some("/usr/bin/cmd.exe")), &rules, 0);
+    tracker.insert_spawned(raw(100, 1, 1, "cmd", Some(&target)), &rules, 0);
 
     let caps = EnforcerCapabilities {
         granularity: Granularity::Image,
@@ -596,7 +612,7 @@ async fn desired_image_explicit_shared_image_is_enforced() {
         DesiredStateBuilder::build(&tracker, &rules, false, &caps, 999, &[]);
 
     // cmd.exe is a shared image, but an explicit executable rule makes it blockable.
-    assert!(desired.blocked_images.contains("/usr/bin/cmd.exe"));
+    assert!(desired.blocked_images.contains(&target));
     assert!(unenforceable.is_empty());
 }
 
@@ -646,10 +662,11 @@ async fn desired_image_inherited_shared_image_is_unenforceable() {
 async fn desired_image_prearms_exact_paths_only() {
     let dir = TempDir::new();
     let mut rules = RuleStore::new(dir.path().join("rules.json"));
+    let target = abs_path("/opt/app/thing");
     rules
         .add(exe_rule(
             "r1",
-            "/opt/app/thing",
+            &target,
             PathMatchMode::ExactPath,
             false,
         ))
@@ -667,7 +684,7 @@ async fn desired_image_prearms_exact_paths_only() {
     };
     let (desired, _) = DesiredStateBuilder::build(&tracker, &rules, false, &caps, 999, &[]);
 
-    assert!(desired.blocked_images.contains("/opt/app/thing"));
+    assert!(desired.blocked_images.contains(&target));
     assert!(!desired.blocked_images.contains("other"));
 }
 
@@ -1237,7 +1254,7 @@ async fn startup_with_too_new_rules_file_enters_safe_mode() {
     let error = harness
         .handle
         .add_executable_rule(AddExecutableRuleRequest {
-            path: "/usr/bin/tool".to_string(),
+            path: abs_path("/usr/bin/tool"),
             mode: PathMatchMode::ExactPath,
             include_descendants: true,
             note: None,
@@ -1317,11 +1334,12 @@ async fn startup_enforces_a_persisted_global_rule() {
 #[tokio::test]
 async fn startup_enforces_a_persisted_executable_rule() {
     let dir = TempDir::new();
+    let target = abs_path("/usr/bin/tool");
     write_rules(
         &dir,
         vec![exe_rule(
             "r1",
-            "/usr/bin/tool",
+            &target,
             PathMatchMode::ExactPath,
             false,
         )],
@@ -1332,7 +1350,7 @@ async fn startup_enforces_a_persisted_executable_rule() {
     let harness = spawn_with(
         &dir,
         platform,
-        vec![raw(100, 1, 1, "tool", Some("/usr/bin/tool"))],
+        vec![raw(100, 1, 1, "tool", Some(&target))],
         Vec::new(),
     )
     .await;
@@ -1532,10 +1550,11 @@ async fn executable_rule_blocks_a_later_spawn() {
         .expect("spawn engine");
     let harness = Harness { handle, join };
 
+    let target = abs_path("/usr/bin/tool");
     harness
         .handle
         .add_executable_rule(AddExecutableRuleRequest {
-            path: "/usr/bin/tool".to_string(),
+            path: target.clone(),
             mode: PathMatchMode::ExactPath,
             include_descendants: false,
             note: None,
@@ -1543,14 +1562,14 @@ async fn executable_rule_blocks_a_later_spawn() {
         .await
         .expect("add rule");
 
-    processes.push(raw(100, 1, 1, "tool", Some("/usr/bin/tool")));
+    processes.push(raw(100, 1, 1, "tool", Some(&target)));
     spawn
         .emit(crate::ports::SpawnEvent {
             pid: 100,
             ppid: 1,
             start_time: 1,
             name: "tool".to_string(),
-            exe: Some("/usr/bin/tool".to_string()),
+            exe: Some(target),
         })
         .await;
 
